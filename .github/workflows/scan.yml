@@ -1,0 +1,71 @@
+name: Marketplace Detector
+
+on:
+  repository_dispatch:
+    types: [marketplace_email]
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Decide
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const p = context.payload;
+
+            // --- INPUT ---
+            const title = (p.title || "").toLowerCase();
+            const body  = (p.body  || "").toLowerCase();
+            const price = Number(p.price || 0);
+            const link  = p.link || "";
+
+            // --- EXIT LANGUAGE (minimal, invariant) ---
+            const exitTerms = [
+              "take it",
+              "must go",
+              "pickup today",
+              "need gone"
+            ];
+
+            const hasExit = exitTerms.some(t => title.includes(t) || body.includes(t));
+
+            // --- DURABILITY HEURISTIC (very light) ---
+            const durableHints = [
+              "solid",
+              "timber",
+              "wood",
+              "metal",
+              "steel",
+              "table",
+              "dresser",
+              "cabinet",
+              "bench",
+              "outdoor",
+              "built"
+            ];
+
+            const hasDurable = durableHints.some(t => title.includes(t) || body.includes(t));
+
+            // --- DECISION ---
+            const REVIEW = hasExit && hasDurable;
+
+            if (!REVIEW) {
+              console.log("IGNORE");
+              return;
+            }
+
+            // --- CREATE ISSUE ---
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: "REVIEW: Marketplace collapse candidate",
+              body: `
+**Title:** ${p.title || "(missing)"}
+**Price:** ${p.price || "(missing)"}
+**Location:** ${p.location || "(missing)"}
+
+**Link:** ${link}
+`,
+              labels: ["review"]
+            });
